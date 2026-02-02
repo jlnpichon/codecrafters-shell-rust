@@ -21,6 +21,7 @@ pub enum LineEvent {
     CtrlD,
     UpArrow,
     DownArrow,
+    Backspace,
 }
 
 pub type W = io::BufWriter<io::Stdout>;
@@ -95,6 +96,7 @@ impl LineEditor<W> {
                     }
                     KeyCode::Up => return Ok(LineEvent::UpArrow),
                     KeyCode::Down => return Ok(LineEvent::DownArrow),
+                    KeyCode::Backspace => return Ok(LineEvent::Backspace),
                     _ => {}
                 }
             }
@@ -125,6 +127,11 @@ impl LineEditor<W> {
 
     pub fn replace_line(&mut self, line: &str) -> anyhow::Result<()> {
         self.buffer = line.to_string();
+        self.repaint()
+    }
+
+    pub fn remove_char(&mut self) -> anyhow::Result<()> {
+        self.buffer.pop();
         self.repaint()
     }
 

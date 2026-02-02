@@ -126,6 +126,7 @@ impl Shell {
                         None => self.line_editor.clear_line()?,
                     };
                 }
+                LineEvent::Backspace => self.line_editor.remove_char()?,
             };
         }
 
