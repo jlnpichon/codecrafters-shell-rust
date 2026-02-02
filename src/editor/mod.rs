@@ -1,0 +1,177 @@
+mod bracketed_paste;
+mod raw_mode;
+
+use crossterm::{
+    QueueableCommand, cursor,
+    event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
+    style::Print,
+    terminal::{Clear, ClearType},
+};
+use std::io::{self, Write};
+
+use crate::{
+    completer::Completion,
+    editor::{bracketed_paste::BracketedPasteGuard, raw_mode::RawModeGuard},
+};
+
+pub enum LineEvent {
+    Line(String),
+    Tab { buffer: String, cursor: usize },
+    CtrlC,
+    CtrlD,
+    UpArrow,
+    DownArrow,
+}
+
+pub type W = io::BufWriter<io::Stdout>;
+
+pub struct LineEditor<W> {
+    stdout: W,
+    raw_mode: RawModeGuard,
+    bracketed_paste: BracketedPasteGuard,
+    buffer: String,
+    cursor: usize,
+    prompt: String,
+}
+
+impl LineEditor<W> {
+    pub fn new(prompt: impl Into<String>) -> anyhow::Result<Self> {
+        Ok(Self {
+            stdout: io::BufWriter::new(io::stdout()),
+            raw_mode: RawModeGuard::default(),
+            bracketed_paste: BracketedPasteGuard::default(),
+            buffer: String::new(),
+            cursor: 0,
+            prompt: prompt.into(),
+        })
+    }
+
+    pub fn readline(&mut self) -> anyhow::Result<LineEvent> {
+        self.bracketed_paste.enter()?;
+        self.raw_mode.enter()?;
+
+        self.repaint()?;
+
+        loop {
+            if let Event::Key(key_event) = event::read()? {
+                if is_ctrl_c(&key_event) {
+                    self.stdout.queue(cursor::MoveToColumn(0))?.flush()?;
+                    self.bracketed_paste.exit()?;
+                    self.raw_mode.exit()?;
+                    return Ok(LineEvent::CtrlC);
+                }
+                if is_ctrl_d(&key_event) {
+                    self.stdout.queue(cursor::MoveToColumn(0))?.flush()?;
+                    self.bracketed_paste.exit()?;
+                    self.raw_mode.exit()?;
+                    return Ok(LineEvent::CtrlD);
+                }
+                if is_enter(&key_event) {
+                    self.stdout
+                        .queue(Print('\n'))?
+                        .queue(cursor::MoveToColumn(0))?
+                        .flush()?;
+                    self.bracketed_paste.exit()?;
+                    self.raw_mode.exit()?;
+                    self.cursor = 0;
+
+                    let event = LineEvent::Line(self.buffer.trim().to_string());
+                    self.buffer.clear();
+                    return Ok(event);
+                }
+
+                match key_event.code {
+                    KeyCode::Char(c) => {
+                        self.stdout.queue(Print(c))?;
+                        self.stdout.flush()?;
+                        self.buffer.push(c);
+                        self.cursor += 1;
+                    }
+                    KeyCode::Tab => {
+                        return Ok(LineEvent::Tab {
+                            buffer: self.buffer.clone(),
+                            cursor: self.buffer.len() - 1,
+                        });
+                    }
+                    KeyCode::Up => return Ok(LineEvent::UpArrow),
+                    KeyCode::Down => return Ok(LineEvent::DownArrow),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    pub fn bell(&mut self) -> anyhow::Result<()> {
+        Ok(self.stdout.queue(Print("\x07"))?.flush()?)
+    }
+
+    pub fn print(&mut self, line: &str) -> anyhow::Result<()> {
+        self.stdout.queue(Print(line))?.flush()?;
+        self.repaint()
+    }
+
+    pub fn print_line(&mut self, line: &str) -> anyhow::Result<()> {
+        self.stdout
+            .queue(Print(line))?
+            .queue(Print("\r\n"))?
+            .flush()?;
+        self.repaint()
+    }
+
+    pub fn clear_line(&mut self) -> anyhow::Result<()> {
+        self.buffer.clear();
+        self.repaint()
+    }
+
+    pub fn replace_line(&mut self, line: &str) -> anyhow::Result<()> {
+        self.buffer = line.to_string();
+        self.repaint()
+    }
+
+    pub fn show_candidates(&mut self, candidates: &[Completion]) -> anyhow::Result<()> {
+        self.stdout.queue(Print("\r\n"))?;
+        for (i, candidate) in candidates.iter().enumerate() {
+            if i != 0 {
+                self.stdout.queue(Print("  "))?;
+            }
+            self.stdout.queue(Print(&candidate.text))?;
+        }
+        Ok(self.stdout.queue(Print("\r\n"))?.flush()?)
+    }
+
+    fn repaint(&mut self) -> anyhow::Result<()> {
+        Ok(self
+            .stdout
+            .queue(cursor::MoveToColumn(0))?
+            .queue(Clear(ClearType::CurrentLine))?
+            .queue(Print(&self.prompt))?
+            .queue(Print(&self.buffer))?
+            .queue(cursor::MoveToColumn(
+                (self.prompt.len() + self.buffer.len()) as u16,
+            ))?
+            .flush()?)
+    }
+
+    pub fn apply_completion(&mut self, completion: &Completion, space: bool) -> anyhow::Result<()> {
+        self.buffer
+            .replace_range(completion.start..completion.end, &completion.text);
+        if space {
+            self.buffer.push(' ');
+        }
+
+        self.repaint()
+    }
+}
+
+fn is_ctrl_c(event: &KeyEvent) -> bool {
+    event.code == KeyCode::Char('c') && event.modifiers.contains(KeyModifiers::CONTROL)
+}
+
+fn is_ctrl_d(event: &KeyEvent) -> bool {
+    event.code == KeyCode::Char('d') && event.modifiers.contains(KeyModifiers::CONTROL)
+}
+
+fn is_enter(event: &KeyEvent) -> bool {
+    (event.code == KeyCode::Char('j') && event.modifiers.contains(KeyModifiers::CONTROL))
+        || event.code == KeyCode::Enter
+}
