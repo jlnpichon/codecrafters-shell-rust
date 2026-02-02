@@ -15,12 +15,12 @@ use crate::{
 };
 
 pub enum LineEvent {
-    Line(String),
-    Tab { buffer: String, cursor: usize },
+    Submit(String),
+    CompletionRequest { buffer: String, cursor: usize },
     CtrlC,
     CtrlD,
-    UpArrow,
-    DownArrow,
+    HistoryPrev,
+    HistoryNext,
 }
 
 pub type W = io::BufWriter<io::Stdout>;
@@ -75,7 +75,7 @@ impl LineEditor<W> {
                     self.raw_mode.exit()?;
                     self.cursor = 0;
 
-                    let event = LineEvent::Line(self.buffer.trim().to_string());
+                    let event = LineEvent::Submit(self.buffer.trim().to_string());
                     self.buffer.clear();
                     return Ok(event);
                 }
@@ -87,13 +87,13 @@ impl LineEditor<W> {
                         self.repaint()?
                     }
                     KeyCode::Tab => {
-                        return Ok(LineEvent::Tab {
+                        return Ok(LineEvent::CompletionRequest {
                             buffer: self.buffer.clone(),
                             cursor: self.buffer.len() - 1,
                         });
                     }
-                    KeyCode::Up => return Ok(LineEvent::UpArrow),
-                    KeyCode::Down => return Ok(LineEvent::DownArrow),
+                    KeyCode::Up => return Ok(LineEvent::HistoryPrev),
+                    KeyCode::Down => return Ok(LineEvent::HistoryNext),
                     KeyCode::Backspace => self.backspace()?,
                     KeyCode::Left => self.move_left()?,
                     KeyCode::Right => self.move_right()?,

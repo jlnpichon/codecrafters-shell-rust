@@ -25,7 +25,7 @@ use crate::{
 pub struct Shell {
     builtins: Builtins,
     completer: Completer,
-    tab_state: TabState,
+    completion_state: CompletionState,
     line_editor: LineEditor<W>,
     running_children: Vec<process::Child>,
     history: Rc<RefCell<history::History>>,
@@ -51,7 +51,7 @@ pub enum ExecError {
     Other(String),
 }
 
-enum TabState {
+enum CompletionState {
     Idle,
     Pending {
         buffer: String,
@@ -85,7 +85,7 @@ impl Shell {
         Ok(Self {
             builtins,
             completer: Completer::new(&keys)?,
-            tab_state: TabState::Idle,
+            completion_state: CompletionState::Idle,
             line_editor: LineEditor::new("$ ")?,
             running_children: Vec::new(),
             history: Rc::new(RefCell::new(history)),
@@ -96,7 +96,7 @@ impl Shell {
         loop {
             let line = self.line_editor.readline()?;
             match line {
-                LineEvent::Line(line) => {
+                LineEvent::Submit(line) => {
                     match self.execute(&line) {
                         Ok(status) => match status {
                             ExecStatus::Continue => (),
@@ -106,7 +106,9 @@ impl Shell {
                     };
                     self.history.borrow_mut().reset();
                 }
-                LineEvent::Tab { buffer, cursor } => self.handle_tab(buffer, cursor)?,
+                LineEvent::CompletionRequest { buffer, cursor } => {
+                    self.handle_completion_request(buffer, cursor)?
+                }
                 LineEvent::CtrlC => {
                     self.line_editor.print("^C")?;
                     break;
@@ -115,12 +117,12 @@ impl Shell {
                     self.line_editor.print("^D")?;
                     break;
                 }
-                LineEvent::UpArrow => {
+                LineEvent::HistoryPrev => {
                     if let Some(line) = self.history.borrow_mut().prev() {
                         self.line_editor.replace_line(line)?;
                     }
                 }
-                LineEvent::DownArrow => {
+                LineEvent::HistoryNext => {
                     match self.history.borrow_mut().next() {
                         Some(line) => self.line_editor.replace_line(line)?,
                         None => self.line_editor.clear_line()?,
@@ -194,9 +196,9 @@ impl Shell {
         Ok(result)
     }
 
-    fn handle_tab(&mut self, buffer: String, cursor: usize) -> anyhow::Result<()> {
-        match &mut self.tab_state {
-            TabState::Idle => {
+    fn handle_completion_request(&mut self, buffer: String, cursor: usize) -> anyhow::Result<()> {
+        match &mut self.completion_state {
+            CompletionState::Idle => {
                 let candidates = self.complete_at(&buffer, cursor);
 
                 match candidates.len() {
@@ -225,7 +227,7 @@ impl Shell {
                             // No further common prefix: switch to pending state
                             // and wait for a second TAB to display all candidates
                             self.line_editor.bell()?;
-                            self.tab_state = TabState::Pending {
+                            self.completion_state = CompletionState::Pending {
                                 buffer,
                                 cursor,
                                 candidates,
@@ -234,7 +236,7 @@ impl Shell {
                     }
                 }
             }
-            TabState::Pending { candidates, .. } => {
+            CompletionState::Pending { candidates, .. } => {
                 // Second TAB:display all candidates in lexicographic order
                 candidates.sort_by(|a, b| a.text.cmp(&b.text));
 
@@ -254,7 +256,7 @@ impl Shell {
                     )?;
                 }
 
-                self.tab_state = TabState::Idle;
+                self.completion_state = CompletionState::Idle;
             }
         }
         Ok(())
