@@ -27,12 +27,18 @@ impl Builtins {
         self.commands.insert(cmd.name().to_string(), Box::new(cmd));
     }
 
-    pub fn get(&self, cmd: &str) -> Option<&Box<dyn Command>> {
-        self.commands.get(cmd)
+    pub fn get(&self, cmd: &str) -> Option<&dyn Command> {
+        self.commands.get(cmd).map(|b| b.as_ref())
     }
 
     pub fn iter_keys(&self) -> impl Iterator<Item = &String> {
         self.commands.keys()
+    }
+}
+
+impl Default for Builtins {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

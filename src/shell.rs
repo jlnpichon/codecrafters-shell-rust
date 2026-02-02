@@ -53,11 +53,7 @@ pub enum ExecError {
 
 enum CompletionState {
     Idle,
-    Pending {
-        buffer: String,
-        cursor: usize,
-        candidates: Vec<Completion>,
-    },
+    Pending { candidates: Vec<Completion> },
 }
 
 impl Shell {
@@ -123,7 +119,7 @@ impl Shell {
                     }
                 }
                 LineEvent::HistoryNext => {
-                    match self.history.borrow_mut().next() {
+                    match self.history.borrow_mut().next_entry() {
                         Some(line) => self.line_editor.replace_line(line)?,
                         None => self.line_editor.clear_line()?,
                     };
@@ -227,11 +223,7 @@ impl Shell {
                             // No further common prefix: switch to pending state
                             // and wait for a second TAB to display all candidates
                             self.line_editor.bell()?;
-                            self.completion_state = CompletionState::Pending {
-                                buffer,
-                                cursor,
-                                candidates,
-                            };
+                            self.completion_state = CompletionState::Pending { candidates };
                         }
                     }
                 }
@@ -315,7 +307,7 @@ impl Shell {
         }
     }
 
-    fn builtin_lookup(&self, cmd: &str) -> Option<&Box<dyn command::Command>> {
+    fn builtin_lookup(&self, cmd: &str) -> Option<&dyn command::Command> {
         if let Some(builtin) = self.builtins.get(cmd) {
             return Some(builtin);
         }

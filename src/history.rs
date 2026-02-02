@@ -66,6 +66,10 @@ impl History {
         self.entries.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.entries.len() == 0
+    }
+
     pub fn tail(&self, count: usize) -> &[String] {
         let len = self.entries.len();
         let start = len.saturating_sub(count);
@@ -99,7 +103,7 @@ impl History {
         self.entries.get(index).map(|s| s.as_str())
     }
 
-    pub fn next(&mut self) -> Option<&str> {
+    pub fn next_entry(&mut self) -> Option<&str> {
         if self.entries.is_empty() {
             return None;
         }

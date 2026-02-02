@@ -1,3 +1,7 @@
+![CI](https://github.com/jlnpichon/codecrafters-shell-rust/actions/workflows/ci.yml/badge.svg)
+![Rust](https://img.shields.io/badge/rust-stable-orange)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
 # Codecrafters Shell in Rust
 
 A minimal, Unix-like shell implemented in Rust as part of the
