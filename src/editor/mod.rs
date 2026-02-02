@@ -21,7 +21,6 @@ pub enum LineEvent {
     CtrlD,
     UpArrow,
     DownArrow,
-    Backspace,
 }
 
 pub type W = io::BufWriter<io::Stdout>;
@@ -83,10 +82,9 @@ impl LineEditor<W> {
 
                 match key_event.code {
                     KeyCode::Char(c) => {
-                        self.stdout.queue(Print(c))?;
-                        self.stdout.flush()?;
-                        self.buffer.push(c);
+                        self.buffer.insert(self.cursor, c);
                         self.cursor += 1;
+                        self.repaint()?
                     }
                     KeyCode::Tab => {
                         return Ok(LineEvent::Tab {
@@ -96,11 +94,31 @@ impl LineEditor<W> {
                     }
                     KeyCode::Up => return Ok(LineEvent::UpArrow),
                     KeyCode::Down => return Ok(LineEvent::DownArrow),
-                    KeyCode::Backspace => return Ok(LineEvent::Backspace),
+                    KeyCode::Backspace => self.backspace()?,
+                    KeyCode::Left => self.move_left()?,
+                    KeyCode::Right => self.move_right()?,
                     _ => {}
                 }
             }
         }
+    }
+
+    pub fn backspace(&mut self) -> anyhow::Result<()> {
+        if self.cursor == 0 {
+            return Ok(());
+        }
+        self.buffer.remove(self.cursor);
+        self.move_left()
+    }
+
+    pub fn move_left(&mut self) -> anyhow::Result<()> {
+        self.cursor = self.cursor.saturating_sub(1);
+        self.repaint()
+    }
+
+    pub fn move_right(&mut self) -> anyhow::Result<()> {
+        self.cursor = self.cursor.saturating_add(1).clamp(0, self.buffer.len());
+        self.repaint()
     }
 
     pub fn bell(&mut self) -> anyhow::Result<()> {
@@ -122,16 +140,13 @@ impl LineEditor<W> {
 
     pub fn clear_line(&mut self) -> anyhow::Result<()> {
         self.buffer.clear();
+        self.cursor = 0;
         self.repaint()
     }
 
     pub fn replace_line(&mut self, line: &str) -> anyhow::Result<()> {
         self.buffer = line.to_string();
-        self.repaint()
-    }
-
-    pub fn remove_char(&mut self) -> anyhow::Result<()> {
-        self.buffer.pop();
+        self.cursor = self.buffer.len();
         self.repaint()
     }
 
@@ -154,7 +169,7 @@ impl LineEditor<W> {
             .queue(Print(&self.prompt))?
             .queue(Print(&self.buffer))?
             .queue(cursor::MoveToColumn(
-                (self.prompt.len() + self.buffer.len()) as u16,
+                (self.prompt.len() + self.cursor) as u16,
             ))?
             .flush()?)
     }
