@@ -59,7 +59,7 @@ impl Command for Echo {
 
     fn execute(&self, args: &[&str], ctx: &mut ExecutionContext) -> Result<ExecStatus, ExecError> {
         writeln!(ctx.stdout, "{}", args.join(" "))?;
-        Ok(ExecStatus::Continue)
+        Ok(ExecStatus::Continue(0))
     }
 }
 
@@ -88,7 +88,7 @@ impl Command for Pwd {
 
     fn execute(&self, _args: &[&str], ctx: &mut ExecutionContext) -> Result<ExecStatus, ExecError> {
         writeln!(ctx.stdout, "{}", env::current_dir()?.display())?;
-        Ok(ExecStatus::Continue)
+        Ok(ExecStatus::Continue(0))
     }
 }
 
@@ -121,7 +121,7 @@ impl Command for Cd {
         }
 
         env::set_current_dir(destination)?;
-        Ok(ExecStatus::Continue)
+        Ok(ExecStatus::Continue(0))
     }
 }
 
@@ -228,7 +228,7 @@ impl Command for History {
         if parsed.read {
             if let Some(filename) = parsed.target {
                 read_history_file(ctx, filename)?;
-                return Ok(ExecStatus::Continue);
+                return Ok(ExecStatus::Continue(0));
             } else {
                 return Err(ExecError::Other("-r expects a <file>".into()));
             }
@@ -237,7 +237,7 @@ impl Command for History {
         if parsed.write || parsed.append {
             if let Some(filename) = parsed.target {
                 write_history_file(ctx, filename, parsed.append)?;
-                return Ok(ExecStatus::Continue);
+                return Ok(ExecStatus::Continue(0));
             } else {
                 return Err(ExecError::Other(
                     if parsed.write {
@@ -258,6 +258,6 @@ impl Command for History {
 
         print_history(ctx, count)?;
 
-        Ok(ExecStatus::Continue)
+        Ok(ExecStatus::Continue(0))
     }
 }

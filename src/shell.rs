@@ -29,10 +29,11 @@ pub struct Shell {
     line_editor: LineEditor<W>,
     running_children: Vec<process::Child>,
     history: Rc<RefCell<history::History>>,
+    last_exit_code: i32,
 }
 
 pub enum ExecStatus {
-    Continue,
+    Continue(i32),
     Exit(i32),
 }
 
@@ -85,6 +86,7 @@ impl Shell {
             line_editor: LineEditor::new("$ ")?,
             running_children: Vec::new(),
             history: Rc::new(RefCell::new(history)),
+            last_exit_code: 0,
         })
     }
 
@@ -95,7 +97,7 @@ impl Shell {
                 LineEvent::Submit(line) => {
                     match self.execute(&line) {
                         Ok(status) => match status {
-                            ExecStatus::Continue => (),
+                            ExecStatus::Continue(exit_code) => self.last_exit_code = exit_code,
                             ExecStatus::Exit(_) => break,
                         },
                         Err(err) => self.line_editor.print_line(&err.to_string())?,
@@ -139,7 +141,7 @@ impl Shell {
     }
 
     fn execute_pipeline(&mut self, pipeline: AstPipeline) -> Result<ExecStatus, ExecError> {
-        let mut result = ExecStatus::Continue;
+        let mut last_child_exit_code = 0;
         let mut previous_reader: Option<PipeReader> = None;
 
         for (i, command) in pipeline.commands.iter().enumerate() {
@@ -175,7 +177,7 @@ impl Shell {
             )?;
 
             match self.spawn_command(command, io) {
-                Ok(ExecStatus::Exit(_)) => result = ExecStatus::Exit(1),
+                Ok(ExecStatus::Exit(_)) => return Ok(ExecStatus::Exit(1)),
                 Ok(_) => (),
                 Err(err) => self.line_editor.print_line(&err.to_string()).unwrap(),
             }
@@ -183,13 +185,17 @@ impl Shell {
             previous_reader = reader;
         }
 
-        let _statuses = self
-            .running_children
-            .iter_mut()
-            .map(|c| c.wait())
-            .collect::<Vec<_>>();
+        let children_len = self.running_children.len();
+        for (i, child) in self.running_children.iter_mut().enumerate() {
+            let status = child.wait()?;
+            if i == children_len - 1 {
+                last_child_exit_code = status.code().unwrap_or(1);
+            }
+        }
 
-        Ok(result)
+        self.running_children.clear();
+
+        Ok(ExecStatus::Continue(last_child_exit_code))
     }
 
     fn handle_completion_request(&mut self, buffer: String, cursor: usize) -> anyhow::Result<()> {
@@ -255,8 +261,8 @@ impl Shell {
     }
 
     fn spawn_command(&mut self, cmd: &AstCommand, io: ResolvedIO) -> Result<ExecStatus, ExecError> {
-        let resolved_args = astwords_to_strings(&cmd.args);
-        let arg0 = resolve_word(&cmd.name);
+        let resolved_args = self.astwords_to_strings(&cmd.args);
+        let arg0 = self.resolve_word(&cmd.name);
         let args = resolved_args
             .iter()
             .map(|s| s.as_str())
@@ -264,7 +270,7 @@ impl Shell {
 
         if arg0.eq_ignore_ascii_case("type") {
             self.type_command(&args).unwrap();
-            return Ok(ExecStatus::Continue);
+            return Ok(ExecStatus::Continue(0));
         }
 
         if let Some(builtin) = self.builtin_lookup(&arg0) {
@@ -288,7 +294,7 @@ impl Shell {
                     .unwrap();
 
                 self.running_children.push(child);
-                Ok(ExecStatus::Continue)
+                Ok(ExecStatus::Continue(0))
             }
             None => Err(ExecError::UnknownCommand(arg0.to_string())),
         }
@@ -317,6 +323,23 @@ impl Shell {
     pub fn complete_at(&self, buffer: &str, cursor: usize) -> Vec<Completion> {
         self.completer.complete_at(buffer, cursor)
     }
+
+    fn astwords_to_strings(&mut self, words: &[AstWord]) -> Vec<String> {
+        words.iter().map(|w| self.resolve_word(w)).collect()
+    }
+
+    fn resolve_word(&self, word: &AstWord) -> String {
+        match word {
+            AstWord::String(s) => s.clone(),
+            AstWord::Substitution(subst) => match subst {
+                Subst::Variable(var) | Subst::VariableBraced(var) => match var.as_str() {
+                    "?" => self.last_exit_code.to_string(),
+                    _ => std::env::var(var).unwrap_or_default(),
+                },
+                Subst::Command(_tokens) => todo!(),
+            },
+        }
+    }
 }
 
 fn resolve_command(cmd: &str) -> Option<PathBuf> {
@@ -330,22 +353,6 @@ fn resolve_command(cmd: &str) -> Option<PathBuf> {
     }
 
     None
-}
-
-fn astwords_to_strings(words: &[AstWord]) -> Vec<String> {
-    words.iter().map(resolve_word).collect()
-}
-
-fn resolve_word(word: &AstWord) -> String {
-    match word {
-        AstWord::String(s) => s.clone(),
-        AstWord::Substitution(subst) => match subst {
-            Subst::Variable(var) | Subst::VariableBraced(var) => {
-                std::env::var(var).unwrap_or_default()
-            }
-            Subst::Command(_tokens) => todo!(),
-        },
-    }
 }
 
 pub struct ResolvedIO {
