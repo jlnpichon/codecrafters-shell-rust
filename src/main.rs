@@ -1,12 +1,4 @@
-mod command;
-mod completer;
-mod context;
-mod editor;
-mod expand;
-mod history;
-mod parser;
-mod shell;
-use crate::shell::Shell;
+use codecrafters_shell::Shell;
 
 fn main() -> anyhow::Result<()> {
     let shell = Shell::new()?;
